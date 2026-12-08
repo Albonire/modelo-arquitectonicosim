@@ -18,6 +18,9 @@ body {
   margin: 0;
   height: 100%;
   overflow: hidden;
+  overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
   background: #0d0e10;
   color: var(--texto);
   font-family: var(--fuente);
@@ -44,80 +47,11 @@ button {
   cursor: pointer;
 }
 
-/* ------------------------------------------------------------ titulo */
-body::before {
-  content: '';
-  position: fixed;
-  inset: 0 auto auto 0;
-  width: min(760px, 90vw);
-  height: 300px;
-  background: radial-gradient(ellipse at 0 0, rgba(10, 14, 20, 0.62), rgba(10, 14, 20, 0) 72%);
-  pointer-events: none;
-  z-index: 0;
-}
-
-#titulo {
-  position: fixed;
-  z-index: 1;
-  left: clamp(18px, 3.2vw, 44px);
-  top: clamp(16px, 3vh, 36px);
-  max-width: min(440px, 80vw);
-  pointer-events: none;
-  text-shadow: 0 1px 14px rgba(0, 0, 0, 0.45);
-}
-
-#titulo h1 {
-  margin: 0 0 8px;
-  font-size: clamp(22px, 2.6vw, 34px);
-  font-weight: 650;
-  letter-spacing: -0.02em;
-}
-
-#titulo p {
-  margin: 0;
-  font-size: 14.5px;
-  line-height: 1.5;
-  color: var(--suave);
-}
-
-#titulo.entra h1,
-#titulo.entra p {
-  animation: entra 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) both;
-}
-
-#titulo.entra p {
-  animation-delay: 0.08s;
-}
-
-@keyframes entra {
-  from {
-    opacity: 0;
-    transform: translateY(8px);
-  }
-}
-
-#fuentes {
-  position: fixed;
-  left: clamp(18px, 3.2vw, 44px);
-  bottom: 22px;
-  font-size: 11px;
-  color: rgba(255, 255, 255, 0.5);
-  max-width: 320px;
-  line-height: 1.4;
-  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.6);
-  transition: opacity 0.4s;
-}
-
-body:not([data-capitulo='estadio']) #fuentes {
-  opacity: 0;
-  pointer-events: none;
-}
-
 /* ------------------------------------------------------------ capitulos */
 #capitulos {
   position: fixed;
   left: 50%;
-  bottom: 22px;
+  bottom: calc(22px + env(safe-area-inset-bottom));
   transform: translateX(-50%);
   display: flex;
   gap: 4px;
@@ -214,34 +148,6 @@ body[data-capitulo='ensayo'] #techo {
   opacity: 0;
   transform: translateY(12px);
   pointer-events: none;
-}
-
-/* ------------------------------------------------------------ leyenda */
-#leyenda {
-  position: fixed;
-  left: clamp(18px, 3.2vw, 44px);
-  bottom: 24px;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-size: 12px;
-  color: var(--suave);
-  opacity: 0;
-  transition: opacity 0.5s;
-  pointer-events: none;
-  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.6);
-}
-
-#leyenda i {
-  width: 140px;
-  height: 6px;
-  border-radius: 3px;
-  background: linear-gradient(90deg, #e8590c, #ffb478, #c9ced6, #7cc4ff, #1f6fe0);
-}
-
-body[data-capitulo='estructura'] #leyenda,
-body[data-capitulo='ensayo'] #leyenda {
-  opacity: 1;
 }
 
 /* ------------------------------------------------------------ tarjeta del ensayo */
@@ -434,6 +340,14 @@ body[data-capitulo='maqueta'] #acciones-maqueta {
 }
 
 /* ------------------------------------------------------------ cotas 3D */
+.cotas-grupo {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  pointer-events: none;
+}
+
 .cota {
   pointer-events: auto;
   padding: 3px 8px;
@@ -636,33 +550,189 @@ body.arrastrando * {
   transition: width 0.4s ease;
 }
 
+#tarjeta .asa {
+  display: none;
+}
+
+/* ------------------------------------------------------------ celular y tableta vertical */
 @media (max-width: 760px) {
+  #capitulos {
+    bottom: calc(12px + env(safe-area-inset-bottom));
+    max-width: calc(100vw - 16px);
+    gap: 2px;
+    padding: 4px;
+  }
   #capitulos button {
-    padding: 7px 10px;
-    font-size: 12px;
+    padding: 9px 11px;
+    font-size: 12.5px;
   }
   #capitulos button i {
     display: none;
   }
-  #techo span,
-  #fuentes {
+  #techo span {
     display: none;
   }
   #techo {
     padding: 4px;
-    bottom: 76px;
+    right: 12px;
+    bottom: calc(66px + env(safe-area-inset-bottom));
   }
-  #leyenda {
-    bottom: 76px;
+  #techo svg {
+    width: 40px;
+    height: 40px;
   }
+  #acciones-maqueta {
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%);
+    bottom: calc(66px + env(safe-area-inset-bottom));
+    white-space: nowrap;
+  }
+  #acciones-maqueta button {
+    padding: 9px 14px;
+  }
+
+  /* la tabla del ensayo pasa a ser una hoja inferior que se pliega tocando la cabecera */
   #tarjeta {
+    left: 8px;
+    right: 8px;
     top: auto;
-    bottom: 74px;
+    width: auto;
+    bottom: calc(62px + env(safe-area-inset-bottom));
+    max-height: 52vh;
+    overflow-y: auto;
+    padding: 4px 10px 8px;
+    border-radius: 16px;
     font-size: 11.5px;
+    transform: translateY(12px);
+    overscroll-behavior: contain;
+  }
+  #tarjeta .asa {
+    display: block;
+    width: 100%;
+    height: 14px;
+    padding: 0;
+    border: 0;
+    background: none;
+    position: relative;
+  }
+  #tarjeta .asa::after {
+    content: '';
+    position: absolute;
+    left: 50%;
+    top: 5px;
+    width: 36px;
+    height: 4px;
+    margin-left: -18px;
+    border-radius: 2px;
+    background: rgba(255, 255, 255, 0.28);
+  }
+  #tarjeta .cab {
+    cursor: pointer;
+    font-size: 9.5px;
+    letter-spacing: 0.02em;
   }
   #tarjeta .cab,
   #tarjeta .fila {
-    grid-template-columns: 1.5fr 0.9fr 0.8fr 0.9fr 0.6fr;
+    grid-template-columns: minmax(0, 1.55fr) minmax(0, 0.95fr) minmax(0, 0.7fr) 58px minmax(0, 0.55fr);
+    gap: 5px;
+  }
+  #tarjeta .fila {
+    padding: 5px 0;
+  }
+  #tarjeta .nom {
+    line-height: 1.25;
+  }
+  #tarjeta .nom em,
+  #tarjeta .dif {
+    font-size: 10.5px;
+  }
+  #tarjeta input {
+    padding: 4px 5px;
+    font-size: 16px; /* evita que iOS haga zoom al escribir */
+    line-height: 1.1;
+  }
+  #tarjeta .avisos p {
+    font-size: 11px;
+  }
+  #tarjeta .pie button {
+    padding: 7px 12px;
+  }
+  #tarjeta.plegada .filas,
+  #tarjeta.plegada .avisos,
+  #tarjeta.plegada .pie {
+    display: none;
+  }
+
+  .cota {
+    padding: 2px 6px;
+    font-size: 10.5px;
+    border-radius: 6px;
+  }
+  .lectura-reloj {
+    font-size: 11px;
+  }
+  #tip {
+    max-width: min(300px, calc(100vw - 24px));
+    font-size: 12px;
+  }
+  #aviso {
+    top: calc(12px + env(safe-area-inset-top));
+    max-width: calc(100vw - 24px);
+    white-space: normal;
+    text-align: center;
+    border-radius: 14px;
+  }
+  #carga h2 {
+    font-size: 22px;
+  }
+}
+
+@media (max-width: 380px) {
+  #capitulos button {
+    padding: 8px 8px;
+    font-size: 11.5px;
+  }
+}
+
+/* telefono horizontal: poco alto, la tabla va a la derecha y mas baja */
+@media (max-height: 480px) and (orientation: landscape) {
+  #tarjeta {
+    top: 8px;
+    right: 8px;
+    left: auto;
+    bottom: auto;
+    width: min(470px, 58vw);
+    max-height: calc(100vh - 70px);
+    overflow-y: auto;
+    font-size: 11px;
+    padding: 8px 10px;
+  }
+  #capitulos {
+    bottom: calc(8px + env(safe-area-inset-bottom));
+  }
+  #capitulos button {
+    padding: 6px 12px;
+  }
+  #techo,
+  #acciones-maqueta {
+    top: calc(8px + env(safe-area-inset-top));
+    bottom: auto;
+    right: calc(8px + env(safe-area-inset-right));
+    left: auto;
+    transform: none;
+  }
+  #techo span {
+    display: none;
+  }
+  #techo {
+    padding: 4px;
+  }  .cota {
+    padding: 1px 5px;
+    font-size: 10px;
+  }
+  .cotas-grupo {
+    gap: 2px;
   }
 }
 

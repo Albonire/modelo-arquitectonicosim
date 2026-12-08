@@ -9,10 +9,13 @@ import type { Resultado } from '../solver/fem';
 import type { ModeloEstadio } from '../structure/modeloEstadio';
 import { Cables, colorFuerza, type SegmentoCable } from './cables';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { normalTejido, prng, texArcilla, texCesped, texConcreto, texFachada, texVilla } from './texturas';
+import { normalTejido, prng, texArcilla, texCalle, texCesped, texConcreto, texFachada, texVilla } from './texturas';
 import { matrizEntre, suavizar, translucido, tuboEntre } from './util';
 
 const E = ESTADIO;
+/** Calles del barrio (estimadas, solo para dar contexto urbano). */
+const CALLE_Z = 104;
+const CALLE_X = 98;
 const N = E.n;
 const DT = (2 * Math.PI) / N;
 
@@ -62,10 +65,11 @@ export class Estadio {
   constructor(private me: ModeloEstadio) {
     this.matPintura = new THREE.MeshStandardMaterial({ color: 0xeef0f2, metalness: 0.35, roughness: 0.38 });
     this.matMembrana = new THREE.MeshPhysicalMaterial({
-      color: 0xe6e2d9,
-      roughness: 0.62,
+      color: 0xdcd8cf,
+      roughness: 0.66,
       metalness: 0,
-      sheen: 0.5,
+      envMapIntensity: 0.75,
+      sheen: 0.22,
       sheenColor: new THREE.Color(0xffffff),
       sheenRoughness: 0.6,
       side: THREE.DoubleSide,
@@ -92,9 +96,9 @@ export class Estadio {
   private entorno(): void {
     const g = this.grupo;
     const cesped = texCesped();
-    cesped.repeat.set(140, 140);
+    cesped.repeat.set(420, 420);
     const suelo = new THREE.Mesh(
-      new THREE.CircleGeometry(900, 96).rotateX(-Math.PI / 2),
+      new THREE.CircleGeometry(2800, 96).rotateX(-Math.PI / 2),
       new THREE.MeshStandardMaterial({ map: cesped, roughness: 0.95, color: 0xd8e6c8 }),
     );
     suelo.receiveShadow = true;
@@ -107,7 +111,7 @@ export class Estadio {
     plazaTex.needsUpdate = true;
     const plaza = new THREE.Mesh(
       new THREE.RingGeometry(46, 72, 96).rotateX(-Math.PI / 2),
-      new THREE.MeshStandardMaterial({ map: plazaTex, roughness: 0.9, color: 0xd9d4ca }),
+      new THREE.MeshStandardMaterial({ map: plazaTex, roughness: 0.9, color: 0xaaa59c }),
     );
     plaza.receiveShadow = true;
     plaza.position.y = 0.005;
@@ -145,37 +149,88 @@ export class Estadio {
       g.add(c);
     }
 
-    // villas de Harvestehude (volumenes sobrios)
+    // calles con aceras (fuera de la plaza del estadio)
+    const enCalle = (x: number, z: number, margen: number) => Math.abs(z - CALLE_Z) < 7 + margen || Math.abs(x - CALLE_X) < 7 + margen;
+    const asfalto = texCalle();
+    asfalto.repeat.set(1, 1400 / 14);
+    const matCalle = new THREE.MeshStandardMaterial({ map: asfalto, roughness: 0.93 });
+    const acera = texConcreto().clone();
+    acera.needsUpdate = true;
+    acera.repeat.set(1, 300);
+    const matAcera = new THREE.MeshStandardMaterial({ map: acera, roughness: 0.9, color: 0xc9c5bd });
+    for (const vert of [false, true]) {
+      const calle = new THREE.Mesh(new THREE.PlaneGeometry(10, 1400).rotateX(-Math.PI / 2), matCalle);
+      const a1 = new THREE.Mesh(new THREE.PlaneGeometry(3, 1400).rotateX(-Math.PI / 2), matAcera);
+      const a2 = a1.clone();
+      if (vert) {
+        calle.position.set(CALLE_X, 0.02, 0);
+        a1.position.set(CALLE_X - 6.5, 0.03, 0);
+        a2.position.set(CALLE_X + 6.5, 0.03, 0);
+      } else {
+        for (const o of [calle, a1, a2]) o.rotation.y = Math.PI / 2;
+        calle.position.set(0, 0.025, CALLE_Z);
+        a1.position.set(0, 0.035, CALLE_Z - 6.5);
+        a2.position.set(0, 0.035, CALLE_Z + 6.5);
+      }
+      for (const o of [calle, a1, a2]) o.receiveShadow = true;
+      g.add(calle, a1, a2);
+    }
+
+    // villas de Harvestehude: revoque blanco, tres o cuatro pisos, techo de pizarra.
+    // Todas comparten material y se funden en pocas geometrias (pocas llamadas de dibujo).
+    const BAHIA = 3.2;
+    const PISO = 3.4;
     const rand = prng(7);
-    const matTecho = new THREE.MeshStandardMaterial({ color: 0x5b5f66, roughness: 0.7 });
+    const cuerpos: THREE.BufferGeometry[][] = [[], []];
+    const techos: THREE.BufferGeometry[] = [];
     const villas: THREE.Vector3[] = [];
-    for (let k = 0; k < 34; k++) {
+    for (let k = 0; k < 46; k++) {
       const ang = rand() * Math.PI * 2;
-      const r = 120 + rand() * 230;
+      const r = 118 + rand() * 250;
       const x = Math.cos(ang) * r;
       const z = Math.sin(ang) * r;
-      if (x < -120 && Math.abs(z) < 90) continue;
-      villas.push(new THREE.Vector3(x, 0, z));
-      const w = 14 + rand() * 12;
+      const w = BAHIA * (4 + Math.floor(rand() * 4));
       const d = 12 + rand() * 8;
-      const h = 9 + rand() * 9;
-      const tex = texVilla(100 + (k % 4));
-      tex.repeat.set(Math.round(w / 6), Math.round(h / 4));
-      const cuerpo = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.85 }));
-      cuerpo.position.set(x, h / 2, z);
-      cuerpo.rotation.y = -ang + Math.PI / 2;
-      cuerpo.castShadow = true;
-      cuerpo.receiveShadow = true;
-      // techo a cuatro aguas con alero: piramide de base cuadrada unitaria escalada al cuerpo
-      const hT = 4 + rand() * 2;
-      const techo = new THREE.Mesh(new THREE.ConeGeometry(Math.SQRT1_2, 1, 4, 1).rotateY(Math.PI / 4), matTecho);
-      techo.position.set(x, h + hT / 2, z);
-      techo.rotation.y = cuerpo.rotation.y;
-      techo.scale.set(w * 1.08, hT, d * 1.08);
-      techo.castShadow = true;
-      techo.receiveShadow = true;
-      g.add(cuerpo, techo);
+      if (x < -120 && Math.abs(z) < 90) continue;
+      if (enCalle(x, z, Math.max(w, d) / 2 + 3)) continue;
+      if (villas.some((v) => Math.hypot(v.x - x, v.z - z) < 30)) continue;
+      villas.push(new THREE.Vector3(x, 0, z));
+      const h = PISO * (3 + Math.floor(rand() * 2)) + 0.8;
+      const rot = -ang + Math.PI / 2;
+      const cuerpo = new THREE.BoxGeometry(w, h, d);
+      // UV en bahias y pisos: caras +x/-x (fondo d), +y/-y (sin ventanas), +z/-z (frente w)
+      const uv = cuerpo.attributes.uv as THREE.BufferAttribute;
+      for (let f = 0; f < 6; f++) {
+        const sx = f < 2 ? d / BAHIA : f < 4 ? 0 : w / BAHIA;
+        const sy = f < 2 || f >= 4 ? (h - 0.8) / PISO : 0;
+        for (let i = f * 4; i < f * 4 + 4; i++) uv.setXY(i, uv.getX(i) * sx + (f >= 2 && f < 4 ? 0.02 : 0), uv.getY(i) * sy + 0.0);
+      }
+      cuerpo.rotateY(rot).translate(x, h / 2, z);
+      cuerpos[k % 2].push(cuerpo);
+      // techo a cuatro aguas con alero (piramide truncada por la escala)
+      const hT = 4.2 + rand() * 1.8;
+      const techo = new THREE.ConeGeometry(Math.SQRT1_2, 1, 4, 1).rotateY(Math.PI / 4);
+      techo.scale(w * 1.07, hT, d * 1.07);
+      techo.rotateY(rot).translate(x, h + hT / 2, z);
+      techos.push(techo);
+      // chimenea
+      const ch = new THREE.BoxGeometry(0.9, 2.2, 0.9).translate(w * 0.22, h + hT * 0.55, 0).rotateY(rot);
+      ch.translate(x, 0, z);
+      cuerpos[k % 2].push(ch);
     }
+    cuerpos.forEach((lista, i) => {
+      const mesh = new THREE.Mesh(mergeGeometries(lista), new THREE.MeshStandardMaterial({ map: texVilla(100 + i), roughness: 0.86 }));
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      g.add(mesh);
+    });
+    const tejado = new THREE.Mesh(
+      mergeGeometries(techos.map((t) => t.toNonIndexed())),
+      new THREE.MeshStandardMaterial({ color: 0x4a5058, roughness: 0.62, metalness: 0.1 }),
+    );
+    tejado.castShadow = true;
+    tejado.receiveShadow = true;
+    g.add(tejado);
 
     // arboles instanciados
     // copa: tres masas redondeadas con relieve suave (normales suavizadas)
@@ -187,7 +242,7 @@ export class Estadio {
       [-0.45, -0.2, -0.3, 0.78],
       [0.05, 0.55, -0.1, 0.62],
     ]) {
-      let gm: THREE.BufferGeometry = new THREE.IcosahedronGeometry(cr, 3);
+      let gm: THREE.BufferGeometry = new THREE.IcosahedronGeometry(cr, 2);
       gm.deleteAttribute('normal');
       gm.deleteAttribute('uv');
       gm = mergeVertices(gm);
@@ -205,8 +260,8 @@ export class Estadio {
     const copaGeo = mergeGeometries(masas);
     copaGeo.computeVertexNormals();
     const troncoGeo = new THREE.CylinderGeometry(0.22, 0.32, 1, 7);
-    const nArb = 300;
-    const copas = new THREE.InstancedMesh(copaGeo, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.92 }), nArb);
+    const nArb = 460;
+    const copas = new THREE.InstancedMesh(copaGeo, new THREE.MeshStandardMaterial({ color: 0x8c9488, roughness: 1 }), nArb);
     const troncos = new THREE.InstancedMesh(troncoGeo, new THREE.MeshStandardMaterial({ color: 0x4a3a2c, roughness: 1 }), nArb);
     copas.castShadow = true;
     copas.receiveShadow = true;
@@ -217,16 +272,21 @@ export class Estadio {
     const randA = prng(19);
     while (c < nArb) {
       const ang = randA() * Math.PI * 2;
-      const r = 78 + Math.pow(randA(), 0.7) * 320;
+      const r = 76 + Math.pow(randA(), 0.8) * 380;
       const x = Math.cos(ang) * r;
       const z = Math.sin(ang) * r;
       if (x < -125 && x > -205 && Math.abs(z) < 70) continue;
-      if (villas.some((v) => Math.hypot(v.x - x, v.z - z) < 16)) continue;
+      if (villas.some((v) => Math.hypot(v.x - x, v.z - z) < 17)) continue;
+      if (enCalle(x, z, 4)) continue;
       const s = 4 + randA() * 4.5;
       const h = 5 + randA() * 5;
       m.compose(new THREE.Vector3(x, h + s * 0.7, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, randA() * 6, 0)), new THREE.Vector3(s, s * 1.15, s));
       copas.setMatrixAt(c, m);
-      col.setHSL(0.25 + randA() * 0.07, 0.42 + randA() * 0.18, 0.15 + randA() * 0.08);
+      // tilos, robles y hayas: verdes profundos con alguna copa mas clara o rojiza
+      const tipo = randA();
+      if (tipo < 0.04) col.setHSL(0.06 + randA() * 0.03, 0.5, 0.12 + randA() * 0.03);
+      else if (tipo < 0.16) col.setHSL(0.16 + randA() * 0.04, 0.42, 0.13 + randA() * 0.04);
+      else col.setHSL(0.24 + randA() * 0.06, 0.38 + randA() * 0.2, 0.075 + randA() * 0.06);
       copas.setColorAt(c, col);
       m.compose(new THREE.Vector3(x, (h + s * 0.3) / 2, z), new THREE.Quaternion(), new THREE.Vector3(1, h + s * 0.3, 1));
       troncos.setMatrixAt(c, m);
@@ -288,7 +348,8 @@ export class Estadio {
     const conc = texConcreto().clone();
     conc.needsUpdate = true;
     conc.repeat.set(1, 1);
-    const grada = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: conc, roughness: 0.92, color: 0xb9b6b0 }));
+    // doble cara: las contrahuellas miran a la pista y antes se descartaban (se veia el cesped de abajo)
+    const grada = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: conc, roughness: 0.92, color: 0xb9b6b0, side: THREE.DoubleSide }));
     grada.receiveShadow = true;
     grada.castShadow = true;
     this.grupo.add(grada);
@@ -308,7 +369,7 @@ export class Estadio {
     }
     muroGeo.setAttribute('position', new THREE.Float32BufferAttribute(muroPos, 3));
     muroGeo.setAttribute('normal', new THREE.Float32BufferAttribute(mn, 3));
-    const muro = new THREE.Mesh(muroGeo, new THREE.MeshStandardMaterial({ color: 0x1d3b30, roughness: 0.7, side: THREE.DoubleSide }));
+    const muro = new THREE.Mesh(muroGeo, new THREE.MeshStandardMaterial({ color: 0x1b2430, roughness: 0.6, side: THREE.DoubleSide }));
     muro.receiveShadow = true;
     this.grupo.add(muro);
 
@@ -346,8 +407,11 @@ export class Estadio {
         const ang = Math.atan2(t.x, t.z);
         m.compose(new THREE.Vector3(x, yFila(k), z), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, ang + Math.PI / 2, 0)), new THREE.Vector3(1, 1, 1));
         lugares.push(m.clone());
-        const vip = k < 6 && Math.abs(Math.sin(phi)) > 0.85;
-        colores.push(new THREE.Color(vip ? 0x2d5f8f : 0x34473f));
+        // como en las fotos: butacas antracita con bloques azules en la parte alta de algunos sectores
+        const sector = Math.floor(phi / DT);
+        const azul = k > 11 && (sector % 4 === 1 || sector % 4 === 2) && Math.abs(Math.sin(phi)) < 0.92;
+        const vip = k < 5 && Math.abs(Math.sin(phi)) > 0.88;
+        colores.push(new THREE.Color(vip ? 0x24364d : azul ? 0x2f72b5 : 0x3b4047));
       }
     }
     const asientos = new THREE.InstancedMesh(geoAs, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.55, metalness: 0.05 }), lugares.length);
@@ -538,8 +602,9 @@ export class Estadio {
     );
     g.add(vidrio);
     // edificio de prensa
-    const tex2 = texVilla(301);
-    tex2.repeat.set(6, 3);
+    const tex2 = texVilla(301).clone();
+    tex2.needsUpdate = true;
+    tex2.repeat.set(30 / 3.2, 12 / 3.4);
     const mFach = new THREE.MeshStandardMaterial({ map: tex2, roughness: 0.8 });
     const mCub = new THREE.MeshStandardMaterial({ color: 0x8a8f94, roughness: 0.85 });
     const prensa = new THREE.Mesh(new THREE.BoxGeometry(30, 12, 14), [mFach, mFach, mCub, mCub, mFach, mFach]);

@@ -18,6 +18,8 @@ export interface Pose {
 
 export interface OpcionesMundo {
   fov: number;
+  /** Campo de vision vertical en pantallas verticales (celular). */
+  fovVertical: number;
   near: number;
   far: number;
   /** Radio de la oclusion ambiental en unidades de la escena. */
@@ -42,11 +44,14 @@ export class Mundo {
   readonly ao: GTAOPass;
   readonly bloom: UnrealBloomPass;
   private vuelo: Vuelo | null = null;
+  /** Desplazamiento vertical de la imagen en px (para dejar libre la parte de abajo). */
+  private despY = 0;
+  private despYObj = 0;
 
   constructor(
     readonly renderer: THREE.WebGLRenderer,
     readonly escena: THREE.Scene,
-    op: OpcionesMundo,
+    private op: OpcionesMundo,
   ) {
     const w = innerWidth;
     const h = innerHeight;
@@ -75,7 +80,8 @@ export class Mundo {
 
   setTamano(w: number, h: number, pr: number): void {
     this.camara.aspect = w / h;
-    this.camara.updateProjectionMatrix();
+    this.camara.fov = w / h < 1 ? this.op.fovVertical : this.op.fov;
+    this.aplicarDesplazamiento();
     this.composer.setPixelRatio(pr);
     this.composer.setSize(w, h);
   }
@@ -107,7 +113,24 @@ export class Mundo {
     return this.vuelo !== null;
   }
 
+  /** Sube la imagen dy px (suave), p. ej. cuando una tarjeta tapa la parte inferior. */
+  desplazarVista(dy: number): void {
+    this.despYObj = dy;
+  }
+
+  private aplicarDesplazamiento(): void {
+    const w = innerWidth;
+    const h = innerHeight;
+    if (Math.abs(this.despY) < 0.5) this.camara.clearViewOffset();
+    else this.camara.setViewOffset(w, h, 0, this.despY, w, h);
+    this.camara.updateProjectionMatrix();
+  }
+
   update(dt: number): void {
+    if (Math.abs(this.despYObj - this.despY) > 0.25) {
+      this.despY += (this.despYObj - this.despY) * Math.min(1, dt * 5);
+      this.aplicarDesplazamiento();
+    }
     const v = this.vuelo;
     if (!v) {
       this.controles.update(dt);

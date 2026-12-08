@@ -20,6 +20,8 @@ const CLAVE = 'rothenbaum.mediciones.v1';
 
 export class Ensayo {
   alAlternarEscala: () => void = () => {};
+  /** Se llama cuando la tarjeta cambia de alto (para reencuadrar la maqueta en el celular). */
+  alCambiarTamano: () => void = () => {};
   /** Convierte una frecuencia (Hz) en tension (N) para la magnitud dada. */
   convertir: (clave: string, f: number) => number | null = () => null;
   private carga = '';
@@ -28,6 +30,7 @@ export class Ensayo {
 
   constructor(private el: HTMLElement) {
     el.innerHTML = `
+      <button class="asa" aria-label="Mostrar u ocultar la tabla"></button>
       <div class="cab"><span></span><span>Teoría</span><span>Simulación</span><span>Medición</span><span>Dif.</span></div>
       <div class="filas"></div>
       <div class="avisos"></div>
@@ -38,6 +41,15 @@ export class Ensayo {
     el.querySelector('.escala')!.addEventListener('click', () => this.alAlternarEscala());
     el.querySelector('.csv')!.addEventListener('click', () => this.exportar());
     el.addEventListener('pointerdown', (e) => e.stopPropagation());
+    // en el celular la tabla se pliega tocando su cabecera, para ver la maqueta entera
+    const plegar = () => {
+      if (innerWidth > 760) return;
+      el.classList.toggle('plegada');
+      setTimeout(() => this.alCambiarTamano(), 30);
+      setTimeout(() => this.alCambiarTamano(), 360);
+    };
+    el.querySelector('.asa')!.addEventListener('click', plegar);
+    el.querySelector('.cab')!.addEventListener('click', plegar);
   }
 
   mostrar(carga: string, mags: Magnitud[], avisos: string[], factor: number, exagerar: boolean): void {
@@ -76,6 +88,7 @@ export class Ensayo {
     const esc = this.el.querySelector('.escala') as HTMLButtonElement;
     esc.textContent = exagerar && factor > 1 ? `Deformación ×${fmt(factor, 0)}` : 'Escala real ×1';
     esc.classList.toggle('real', !(exagerar && factor > 1));
+    this.alCambiarTamano();
   }
 
   private guardar(m: Magnitud, inp: HTMLInputElement, fila: HTMLElement): void {
@@ -104,7 +117,15 @@ export class Ensayo {
 
   private pintarDif(fila: Element, m: Magnitud, med: number | undefined): void {
     const d = fila.querySelector('.dif') as HTMLElement;
-    if (med !== undefined && Math.abs(m.simulacion) > 1e-6) {
+    d.className = 'dif';
+    d.title = '';
+    // un porcentaje sobre un valor que se muestra como 0,00 no significa nada: se deja en blanco
+    const minimo = 0.005;
+    if (med !== undefined) {
+      if (Math.abs(m.simulacion) < minimo) {
+        d.textContent = '';
+        return;
+      }
       const e = ((med - m.simulacion) / m.simulacion) * 100;
       d.textContent = `${e >= 0 ? '+' : ''}${fmt(e, 0)} %`;
       d.className = `dif medida ${Math.abs(e) <= 15 ? 'bien' : Math.abs(e) <= 35 ? 'regular' : 'mal'}`;
@@ -124,7 +145,7 @@ export class Ensayo {
       const dentro = m.simulacion >= t[0] * 0.98 && m.simulacion <= t[1] * 1.02;
       d.textContent = dentro ? 'en rango' : 'fuera';
       d.className = `dif teorica ${dentro ? 'bien' : 'regular'}`;
-    } else if (Math.abs(t) < 1e-6 && Math.abs(m.simulacion) < 1e-6) {
+    } else if (Math.abs(t) < minimo) {
       d.textContent = '';
       return;
     } else {
@@ -139,7 +160,7 @@ export class Ensayo {
     const filas = [['configuracion de carga', 'magnitud', 'unidad', 'teoria', 'simulacion', 'medicion', 'diferencia medicion-simulacion %']];
     for (const [carga, regs] of Object.entries(this.almacen)) {
       for (const r of Object.values(regs)) {
-        const dif = r.simulacion !== 0 ? ((r.medicion - r.simulacion) / r.simulacion) * 100 : NaN;
+        const dif = Math.abs(r.simulacion) >= 0.005 ? ((r.medicion - r.simulacion) / r.simulacion) * 100 : NaN;
         filas.push([carga, r.nombre, r.unidad, r.teoria, num(r.simulacion), num(r.medicion), num(dif)]);
       }
     }

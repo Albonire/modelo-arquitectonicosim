@@ -44,8 +44,8 @@ export function crearCielo(renderer: THREE.WebGLRenderer, escena: THREE.Scene, e
   skyEnv.material.uniforms.mieDirectionalG.value = u.mieDirectionalG.value;
   skyEnv.material.uniforms.sunPosition.value.copy(dirSol);
   tmp.add(skyEnv);
-  // suelo oscuro para que el entorno no ilumine desde abajo como cielo
-  const suelo = new THREE.Mesh(new THREE.CircleGeometry(4000, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x3c4a32 }));
+  // suelo oscuro y neutro: si fuera verde tine de verde las caras verticales (contrahuellas, fachadas)
+  const suelo = new THREE.Mesh(new THREE.CircleGeometry(4000, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x57534b }));
   suelo.position.y = -5;
   tmp.add(suelo);
   const rt = pm.fromScene(tmp, 0.02, 1, 5000);

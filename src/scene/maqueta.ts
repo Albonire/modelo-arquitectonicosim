@@ -13,7 +13,7 @@ import { muNailon } from '../structure/geometria';
 import { frecuenciaPorTension } from '../theory/teoria';
 import { Cables, colorFuerza, type SegmentoCable } from './cables';
 import { fmt } from './estadio';
-import { normalTrenzado, texCantoMDF, texHojas, texLibro, texMDF, texMadera, texPino } from './texturas';
+import { normalTrenzado, texCantoMDF, texHojas, texLibro, texMDF, texMadera, texPino, texTapete } from './texturas';
 import { eliminar } from './util';
 
 interface Peso {
@@ -58,6 +58,9 @@ export interface InfoMaqueta {
   formula: string;
 }
 
+/** Fondo de la mesa (m); el ancho es 1,6 m. */
+export const MESA_FONDO = 1.3;
+
 const LIBROS = [
   { t: 'Estática', c: '#7a2e2a', w: 0.235, d: 0.165, h: 0.034, m: 1.05 },
   { t: 'Resistencia de materiales', c: '#20364f', w: 0.245, d: 0.172, h: 0.042, m: 1.38 },
@@ -81,6 +84,8 @@ export class EscenaMaqueta {
   modoFuerzas = 0;
   objetivoModoFuerzas = 0;
   alEditar: (clave: string, valor: number | string) => void = () => {};
+  /** Giro de los libros que estan en la mesa (el lomo mira a la camara). */
+  private giroMesa = Math.PI;
 
   private deformables: Deformable[] = [];
   private anclasCables: { a: Ancla; b: Ancla }[] = [];
@@ -126,20 +131,28 @@ export class EscenaMaqueta {
 
     // mesa
     const madera = texMadera();
-    madera.repeat.set(1.6, 1);
     const mesa = new THREE.Mesh(
-      new RoundedBoxGeometry(1.6, 0.045, 1.0, 4, 0.008),
-      new THREE.MeshPhysicalMaterial({ map: madera, roughness: 0.42, clearcoat: 0.35, clearcoatRoughness: 0.35 }),
+      new RoundedBoxGeometry(1.6, 0.045, MESA_FONDO, 4, 0.008),
+      new THREE.MeshPhysicalMaterial({ map: madera, roughness: 0.5, clearcoat: 0.22, clearcoatRoughness: 0.45 }),
     );
     mesa.position.y = -0.0225;
     mesa.receiveShadow = true;
     e.add(mesa);
+    // tapete de corte A1 bajo la maqueta (cuadricula de 1 cm: sirve de escala en las fotos)
+    const tapete = new THREE.Mesh(
+      new RoundedBoxGeometry(0.9, 0.0012, 0.6, 1, 0.0005),
+      new THREE.MeshStandardMaterial({ map: texTapete(), roughness: 0.88 }),
+    );
+    // la textura va en la cara superior: UV de 0 a 1 en x y z
+    tapete.position.set(0.02, -0.0002, -0.02);
+    tapete.receiveShadow = true;
+    e.add(tapete);
     const matPata = new THREE.MeshStandardMaterial({ color: 0x2b2420, roughness: 0.6 });
     for (const [x, z] of [
-      [-0.72, -0.42],
-      [0.72, -0.42],
-      [-0.72, 0.42],
-      [0.72, 0.42],
+      [-0.72, -MESA_FONDO / 2 + 0.08],
+      [0.72, -MESA_FONDO / 2 + 0.08],
+      [-0.72, MESA_FONDO / 2 - 0.08],
+      [0.72, MESA_FONDO / 2 - 0.08],
     ]) {
       const pata = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.72, 0.05), matPata);
       pata.position.set(x, -0.405, z);
@@ -176,7 +189,7 @@ export class EscenaMaqueta {
     const mdf = texMDF();
     mdf.repeat.set(4, 4);
     const canto = texCantoMDF();
-    canto.repeat.set(60, 1);
+    canto.repeat.set(60, 60); // UV en metros (ExtrudeGeometry): repeticion igual en ambos sentidos
     const matCara = new THREE.MeshStandardMaterial({ map: mdf, roughness: 0.82 });
     const matCanto = new THREE.MeshStandardMaterial({ map: canto, roughness: 0.95, color: 0xe6d6c4 });
 
@@ -464,6 +477,23 @@ export class EscenaMaqueta {
     caja.rotation.y = 0; // la cara mira hacia +z (hacia la camara)
   }
 
+  /**
+   * Ordena libros y pesas sobre la mesa. En pantalla horizontal quedan a la derecha de la
+   * maqueta; en vertical (celular) quedan delante, para que todo entre en el encuadre.
+   */
+  disponerMesa(vertical: boolean): void {
+    this.giroMesa = Math.PI;
+    this.libros.forEach((l, i) => {
+      // en vertical van detras de la maqueta: delante los tapa la tabla del ensayo
+      const p = vertical ? new THREE.Vector3(i < 3 ? -0.2 : 0.2, 0, -0.47) : new THREE.Vector3(i < 3 ? 0.63 : 0.6, 0, i < 3 ? 0.2 : 0.42); // por debajo de la tabla de resultados
+      l.grupo.userData.mesa0 = p.clone();
+      if (!l.enAro) l.mesa.copy(p);
+    });
+    const pd = vertical ? new THREE.Vector3(0.05, 0, -0.33) : new THREE.Vector3(0.34, 0, 0.46);
+    for (const d of this.discos) d.mesa.copy(pd);
+    if (this.mm) this.reubicarCargas();
+  }
+
   /** Vuelve a poner cargas en su lugar tras reconstruir la maqueta. */
   private reubicarCargas(): void {
     for (const l of this.libros) this.ubicarLibro(l);
@@ -477,7 +507,7 @@ export class EscenaMaqueta {
       const nivel = pila.indexOf(l);
       const y = pila.slice(0, nivel).reduce((s, o) => s + o.h, 0) + l.h / 2;
       l.grupo.position.set(l.mesa.x, y, l.mesa.z);
-      l.grupo.rotation.set(0, (nivel % 2 ? 0.06 : -0.04) + Math.PI / 2, 0);
+      l.grupo.rotation.set(0, (nivel % 2 ? 0.06 : -0.04) + this.giroMesa, 0);
       return;
     }
     const { geom } = this.mm;
@@ -746,9 +776,12 @@ export class EscenaMaqueta {
     const pa = new THREE.Vector3((geom.Ro + p.aroExt.ancho / 2) * Math.cos(t3), geom.yo, (geom.Ro + p.aroExt.ancho / 2) * Math.sin(t3));
     const pb = pa.clone().add(new THREE.Vector3(Math.cos(t3) * 0.05, 0.03, Math.sin(t3) * 0.05));
     seg(pa, pb);
-    this.cota(pb, 'aroExt.ancho', 'ancho del aro', p.aroExt.ancho * 100, 'cm', 1);
-    this.cota(pb.clone().add(new THREE.Vector3(0, -0.022, 0)), 'espesor', 'MDF', p.aroExt.espesor * 1000, 'mm', 0);
-    this.alternador(pb.clone().add(new THREE.Vector3(0, 0.024, 0)), 'forma', p.forma === 'circular' ? 'aro circular' : 'aro octogonal', 'clic: circular / octogonal');
+    // las etiquetas de una misma pieza van apiladas en un solo bloque: asi no se pisan en pantallas chicas
+    this.grupo(pb, [
+      this.elAlternador('forma', p.forma === 'circular' ? 'aro circular' : 'aro octogonal', 'clic: circular / octogonal'),
+      this.elCota('aroExt.ancho', 'ancho del aro', p.aroExt.ancho * 100, 'cm', 1),
+      this.elCota('espesor', 'MDF', p.aroExt.espesor * 1000, 'mm', 0),
+    ]);
 
     // nailon y pretensado (cable superior del eje de atras a la derecha), etiquetas por fuera del aro
     const t6 = geom.ejes[6 % geom.n];
@@ -756,13 +789,17 @@ export class EscenaMaqueta {
     const rl = geom.Ro + 0.11;
     const pl = new THREE.Vector3(rl * Math.cos(t6), geom.yTop + 0.03, rl * Math.sin(t6));
     seg(pm, pl);
-    this.cota(pl, 'nailon.d', 'nailon', p.nailon.d * 1000, 'mm', 2);
-    this.alternador(pl.clone().add(new THREE.Vector3(0, 0.022, 0)), 'nailon.tipo', p.nailon.tipo, 'clic: monofilamento / trenzado');
-    this.cota(pl.clone().add(new THREE.Vector3(0, -0.022, 0)), 'pretensado', 'pretensado', p.pretensado, 'N', 1);
-    this.cota(pl.clone().add(new THREE.Vector3(0, -0.044, 0)), 'nailon.E', 'E nailon (a calibrar)', p.nailon.E / 1e9, 'GPa', 2);
+    this.grupo(pl, [
+      this.elAlternador('nailon.tipo', p.nailon.tipo, 'clic: monofilamento / trenzado'),
+      this.elCota('nailon.d', 'nailon', p.nailon.d * 1000, 'mm', 2),
+      this.elCota('pretensado', 'pretensado', p.pretensado, 'N', 1),
+      this.elCota('nailon.E', 'E nailon (a calibrar)', p.nailon.E / 1e9, 'GPa', 2),
+    ]);
 
     // desnivel del disco
-    const t1 = geom.ejes[2 % geom.n] + Math.PI / geom.n;
+    // en el medio vano mas cercano al frente (+z, hacia la camara): asi no choca con las etiquetas de los lados
+    const medios = geom.ejes.map((e) => e + Math.PI / geom.n);
+    const t1 = medios.reduce((m, e) => (Math.sin(e) > Math.sin(m) ? e : m), medios[0]);
     const pd = new THREE.Vector3(geom.rh * 0.8 * Math.cos(t1), geom.yh + p.disco.espesor / 2, geom.rh * 0.8 * Math.sin(t1));
     const pdl = new THREE.Vector3(geom.Ri * 0.9 * Math.cos(t1), geom.yh + 0.055, geom.Ri * 0.9 * Math.sin(t1));
     seg(pd, pdl);
@@ -771,6 +808,27 @@ export class EscenaMaqueta {
   }
 
   private cota(pos: THREE.Vector3, clave: string, titulo: string, valor: number, unidad: string, dec: number): void {
+    const obj = new CSS2DObject(this.elCota(clave, titulo, valor, unidad, dec));
+    obj.position.copy(pos);
+    this.etiquetas.add(obj);
+  }
+
+  private alternador(pos: THREE.Vector3, clave: string, texto: string, ayuda: string): void {
+    const obj = new CSS2DObject(this.elAlternador(clave, texto, ayuda));
+    obj.position.copy(pos);
+    this.etiquetas.add(obj);
+  }
+
+  private grupo(pos: THREE.Vector3, els: HTMLElement[]): void {
+    const g = document.createElement('div');
+    g.className = 'cotas-grupo';
+    for (const e of els) g.appendChild(e);
+    const obj = new CSS2DObject(g);
+    obj.position.copy(pos);
+    this.etiquetas.add(obj);
+  }
+
+  private elCota(clave: string, titulo: string, valor: number, unidad: string, dec: number): HTMLDivElement {
     const el = document.createElement('div');
     el.className = 'cota';
     el.innerHTML = `<span class="t">${titulo}</span> <span class="v">${fmt(valor, dec)}</span> <span class="u">${unidad}</span>`;
@@ -802,12 +860,10 @@ export class EscenaMaqueta {
       });
       inp.addEventListener('blur', () => fin(true));
     });
-    const obj = new CSS2DObject(el);
-    obj.position.copy(pos);
-    this.etiquetas.add(obj);
+    return el;
   }
 
-  private alternador(pos: THREE.Vector3, clave: string, texto: string, ayuda: string): void {
+  private elAlternador(clave: string, texto: string, ayuda: string): HTMLDivElement {
     const el = document.createElement('div');
     el.className = 'cota alterna';
     el.textContent = texto;
@@ -817,9 +873,7 @@ export class EscenaMaqueta {
       e.stopPropagation();
       this.alEditar(clave, 'alternar');
     });
-    const obj = new CSS2DObject(el);
-    obj.position.copy(pos);
-    this.etiquetas.add(obj);
+    return el;
   }
 }
 

@@ -9,6 +9,8 @@ Cuatro capítulos, en la barra inferior o con las flechas del teclado:
 3. **Maqueta**: la maqueta sobre una mesa con cotas. Clic en una cota para escribir la medida real; clic en las etiquetas punteadas para alternar opciones (aro circular u octogonal, nailon monofilamento o trenzado, diámetro exterior o al eje). El botón **Plantillas 1:1** descarga las plantillas de corte con las medidas actuales.
 4. **Ensayo**: arrastre libros al aro o pesas al gancho del disco (o haga clic en ellas). La tabla compara teoría, simulación y lo que usted mida, y exporta a CSV.
 
+En el celular funciona igual, con el dedo: un toque muestra la ficha de una pieza (en lugar de pasar el cursor), mantener pulsado un libro cambia su masa y la tabla del ensayo se pliega tocando su cabecera para ver la maqueta entera. En pantalla vertical los libros y las pesas se colocan detrás de la maqueta para que no los tape la tabla.
+
 ## Uso
 
 El archivo `dist/index.html` es autocontenido: se abre con doble clic, sin internet.

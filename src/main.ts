@@ -9,7 +9,7 @@ import { Mundo, type Pose } from './render/mundo';
 import { Disolvencia } from './render/disolvencia';
 import { crearCielo } from './scene/cielo';
 import { Estadio, fmt } from './scene/estadio';
-import { EscenaMaqueta, type Libro } from './scene/maqueta';
+import { EscenaMaqueta, MESA_FONDO, type Libro } from './scene/maqueta';
 import { easeInOut } from './scene/util';
 import { construirModeloEstadio } from './structure/modeloEstadio';
 import { muNailon } from './structure/geometria';
@@ -26,7 +26,6 @@ interface Capitulo {
   id: string;
   nombre: string;
   titulo: string;
-  texto: string;
   mundo: 'estadio' | 'maqueta';
 }
 
@@ -35,28 +34,24 @@ const CAPITULOS: Capitulo[] = [
     id: 'estadio',
     nombre: 'Estadio',
     titulo: 'Am Rothenbaum, Hamburgo',
-    texto: 'Una rueda de radios de unos 100 m de diámetro, sin columnas interiores. El techo central de 3.000 m² se recoge en unos 4 minutos.',
     mundo: 'estadio',
   },
   {
     id: 'estructura',
     nombre: 'Estructura',
     titulo: 'Cómo se sostiene',
-    texto: 'El anillo exterior trabaja a compresión y los cables a tracción. Pasa el cursor sobre una pieza para ver su fuerza.',
     mundo: 'estadio',
   },
   {
     id: 'maqueta',
     nombre: 'Maqueta',
     titulo: 'La maqueta, a escala 1:233',
-    texto: 'Haz clic en una cota para escribir la medida real de tu maqueta. Todo se recalcula al instante.',
     mundo: 'maqueta',
   },
   {
     id: 'ensayo',
     nombre: 'Ensayo',
     titulo: 'Ensayo de carga',
-    texto: 'Arrastra libros sobre el aro o pesas al gancho del disco. Escribe en la tabla lo que midas.',
     mundo: 'maqueta',
   },
 ];
@@ -64,9 +59,40 @@ const CAPITULOS: Capitulo[] = [
 const POSES: Record<string, Pose> = {
   estadio: { pos: new THREE.Vector3(104, 46, 128), obj: new THREE.Vector3(0, 14, 0) },
   estructura: { pos: new THREE.Vector3(-62, 92, 84), obj: new THREE.Vector3(0, 20, 0) },
-  maqueta: { pos: new THREE.Vector3(0.44, 0.36, 0.56), obj: new THREE.Vector3(0, 0.085, 0) },
-  ensayo: { pos: new THREE.Vector3(0.3, 0.6, 1.12), obj: new THREE.Vector3(0.22, 0.03, 0.12) },
+  maqueta: { pos: new THREE.Vector3(0.5, 0.42, 0.66), obj: new THREE.Vector3(0, 0.07, 0.03) },
+  ensayo: { pos: new THREE.Vector3(0.36, 0.66, 1.2), obj: new THREE.Vector3(0.27, 0.03, 0.14) },
 };
+// En pantallas verticales (celular) la camara mira desde mas arriba y se aleja lo justo para que
+// quepa el ancho indicado (semiancho visible R alrededor del objetivo).
+const POSES_V: Record<string, { dir: THREE.Vector3; obj: THREE.Vector3; R: number; fov: number }> = {
+  estadio: { dir: new THREE.Vector3(0.58, 0.42, 0.72), obj: new THREE.Vector3(0, 8, 0), R: 50, fov: 50 },
+  estructura: { dir: new THREE.Vector3(-0.42, 0.7, 0.62), obj: new THREE.Vector3(0, 14, 0), R: 56, fov: 50 },
+  maqueta: { dir: new THREE.Vector3(0.26, 0.92, 0.66), obj: new THREE.Vector3(0, 0.05, 0.08), R: 0.39, fov: 46 },
+  ensayo: { dir: new THREE.Vector3(0.12, 0.95, 0.95), obj: new THREE.Vector3(0.02, 0.03, -0.09), R: 0.34, fov: 46 },
+};
+
+/** Pose de un capitulo ajustada a la forma de la pantalla. */
+function encuadre(id: string): Pose {
+  const a = innerWidth / innerHeight;
+  if (a < 1) {
+    const v = POSES_V[id];
+    const d = v.R / (a * Math.tan(THREE.MathUtils.degToRad(v.fov / 2)));
+    return { pos: v.obj.clone().addScaledVector(v.dir.clone().normalize(), d), obj: v.obj.clone() };
+  }
+  // las poses horizontales estan pensadas para 16:10; si la pantalla es mas angosta se aleja
+  const base = POSES[id];
+  // en un telefono horizontal (poco alto) los controles ocupan mas proporcion: algo mas lejos
+  const k = Math.pow(Math.max(1, 1.6 / a), 0.75) * (innerHeight < 560 ? 1.18 : 1);
+  return { pos: base.obj.clone().add(base.pos.clone().sub(base.obj).multiplyScalar(k)), obj: base.obj.clone() };
+}
+
+/** Vista cenital (para la disolvencia entre mundos): ambos mundos se alejan lo mismo. */
+function cenital(p: Pose): Pose {
+  const a = innerWidth / innerHeight;
+  const k = a < 1 ? Math.max(1, 0.82 / a) : 1;
+  return { pos: p.obj.clone().add(p.pos.clone().sub(p.obj).multiplyScalar(k)), obj: p.obj.clone() };
+}
+
 const ENTRADA: Pose = { pos: new THREE.Vector3(330, 150, 420), obj: new THREE.Vector3(0, 10, 0) };
 const CENITAL_E: Pose = { pos: new THREE.Vector3(0, 176, 0.02), obj: new THREE.Vector3(0, 24, 0) };
 const CENITAL_M: Pose = { pos: new THREE.Vector3(0, 0.82, 0.0001), obj: new THREE.Vector3(0, 0.106, 0) };
@@ -80,7 +106,8 @@ async function iniciar(): Promise<void> {
   };
 
   const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
-  let pr = Math.min(devicePixelRatio, 2);
+  const tactil = matchMedia('(pointer: coarse)').matches;
+  let pr = Math.min(devicePixelRatio, tactil ? 1.5 : 2);
   renderer.setPixelRatio(pr);
   renderer.setSize(innerWidth, innerHeight);
   renderer.toneMapping = THREE.AgXToneMapping;
@@ -106,7 +133,7 @@ async function iniciar(): Promise<void> {
   const estadio = new Estadio(me);
   escenaE.add(estadio.grupo);
   await paso(0.55);
-  const E = new Mundo(renderer, escenaE, { fov: 38, near: 0.5, far: 6000, radioAO: 2.5, bloom: 0.05, minDist: 25, maxDist: 700 });
+  const E = new Mundo(renderer, escenaE, { fov: 38, fovVertical: 50, near: 0.5, far: 6000, radioAO: 2.5, bloom: 0.05, minDist: 25, maxDist: 700 });
   E.controles.maxPolarAngle = Math.PI * 0.47;
   void cielo;
 
@@ -114,12 +141,13 @@ async function iniciar(): Promise<void> {
   let params = cargarParams();
   const sm = new EscenaMaqueta(renderer);
   sm.construir(params);
-  for (const l of sm.libros) l.grupo.userData.mesa0 = l.mesa.clone();
+  let vertical = innerWidth < innerHeight;
+  sm.disponerMesa(vertical);
   await paso(0.75);
-  const M = new Mundo(renderer, sm.escena, { fov: 35, near: 0.005, far: 30, radioAO: 0.012, bloom: 0.08, minDist: 0.12, maxDist: 2.4 });
+  const M = new Mundo(renderer, sm.escena, { fov: 35, fovVertical: 46, near: 0.005, far: 30, radioAO: 0.012, bloom: 0.08, minDist: 0.12, maxDist: 2.4 });
   M.controles.maxPolarAngle = Math.PI * 0.48;
-  M.fijar(POSES.maqueta);
-  M.ao.enabled = true;
+  M.fijar(encuadre('maqueta'));
+  M.ao.enabled = !tactil; // en el celular la AO es lo primero que se sacrifica
   E.ao.enabled = false; // el estadio ya tiene sombras; la AO a esa escala cuesta mucho
   await paso(0.85);
 
@@ -132,7 +160,6 @@ async function iniciar(): Promise<void> {
   let transicion = false;
   let pendiente: number | null = null;
   let exagerar = true;
-  let maxEnsayo = { T: 0, N: 0 };
   const reloj = new THREE.Timer();
   const ray = new THREE.Raycaster();
   const puntero = new THREE.Vector2();
@@ -156,9 +183,7 @@ async function iniciar(): Promise<void> {
     for (let i = 0; i < r.du.length; i += 6) max = Math.max(max, Math.hypot(r.du[i], r.du[i + 1], r.du[i + 2]));
     sm.factor = exagerar && max > 1e-9 ? factorBonito(0.012 / max) : 1;
     sm.setResultado(r.du, r.T, r.N, delta);
-    maxEnsayo = { T: Math.max(0, ...r.T), N: Math.max(0, ...sm.mm.idx.vigasAroExt.map((v) => -r.N[v])) };
     ensayo.mostrar(sm.claveCarga(), r.magnitudes, r.avisos, sm.factor, exagerar);
-    actualizarLeyenda();
   };
   ensayo.alAlternarEscala = () => {
     exagerar = !exagerar;
@@ -192,6 +217,7 @@ async function iniciar(): Promise<void> {
   CAPITULOS.forEach((c, i) => {
     const b = document.createElement('button');
     b.innerHTML = `<i></i><span>${c.nombre}</span>`;
+    b.title = c.titulo;
     b.addEventListener('click', () => irA(i));
     nav.appendChild(b);
   });
@@ -219,31 +245,13 @@ async function iniciar(): Promise<void> {
     const c = CAPITULOS[cap];
     document.body.dataset.capitulo = c.id;
     nav.querySelectorAll('button').forEach((b, i) => b.classList.toggle('activo', i === cap));
-    $('#titulo h1').textContent = c.titulo;
-    $('#titulo p').textContent = c.texto;
-    $('#titulo').classList.remove('entra');
-    void $('#titulo').offsetWidth;
-    $('#titulo').classList.add('entra');
     estadio.objetivoRayosX = c.id === 'estructura' ? 1 : 0;
     sm.objetivoModoFuerzas = c.id === 'ensayo' ? 1 : 0;
     sm.etiquetas.visible = c.id === 'maqueta';
+    requestAnimationFrame(() => despejarTarjeta());
     E.controles.autoRotate = c.id === 'estadio';
     E.controles.autoRotateSpeed = 0.25;
-    actualizarLeyenda();
     if (location.hash !== `#${c.id}`) history.replaceState(null, '', `#${c.id}`);
-  }
-
-  function actualizarLeyenda(): void {
-    const c = CAPITULOS[cap];
-    const ley = $('#leyenda');
-    if (c.id === 'estructura') {
-      const m = estadio.maximos();
-      ley.querySelector('.izq')!.textContent = `compresión ${fmt(m.N / 1000, 0)} kN`;
-      ley.querySelector('.der')!.textContent = `tracción ${fmt(m.T / 1000, 0)} kN`;
-    } else if (c.id === 'ensayo') {
-      ley.querySelector('.izq')!.textContent = `compresión ${fmt(maxEnsayo.N, 1)} N`;
-      ley.querySelector('.der')!.textContent = `tracción ${fmt(maxEnsayo.T, 1)} N`;
-    }
   }
 
   // ------------------------------------------------------------------ navegacion
@@ -263,22 +271,22 @@ async function iniciar(): Promise<void> {
     if (de.mundo === a.mundo) {
       const w = a.mundo === 'estadio' ? E : M;
       w.controles.enabled = false;
-      await w.volar(POSES[a.id], 2.2);
+      await w.volar(encuadre(a.id), 2.2);
       w.controles.enabled = true;
     } else if (a.mundo === 'maqueta') {
       E.controles.enabled = false;
       E.controles.autoRotate = false;
-      await E.volar(CENITAL_E, 1.6);
-      M.fijar(CENITAL_M);
+      await E.volar(cenital(CENITAL_E), 1.6);
+      M.fijar(cenital(CENITAL_M));
       await animar(1.3, (s) => (mezcla = s));
-      await M.volar(POSES[a.id], 2.0);
+      await M.volar(encuadre(a.id), 2.0);
       M.controles.enabled = true;
     } else {
       M.controles.enabled = false;
-      await M.volar(CENITAL_M, 1.6);
-      E.fijar(CENITAL_E);
+      await M.volar(cenital(CENITAL_M), 1.6);
+      E.fijar(cenital(CENITAL_E));
       await animar(1.3, (s) => (mezcla = 1 - s));
-      await E.volar(POSES[a.id], 2.0);
+      await E.volar(encuadre(a.id), 2.0);
       E.controles.enabled = true;
       E.controles.autoRotate = a.id === 'estadio';
     }
@@ -313,7 +321,9 @@ async function iniciar(): Promise<void> {
   }
 
   // ------------------------------------------------------------------ arrastre de cargas
-  type Arrastre = { tipo: 'libro'; libro: Libro; x0: number; y0: number; movido: boolean } | { tipo: 'disco'; i: number; x0: number; y0: number; movido: boolean };
+  type Arrastre =
+    | { tipo: 'libro'; libro: Libro; x0: number; y0: number; movido: boolean; cancelado?: boolean }
+    | { tipo: 'disco'; i: number; x0: number; y0: number; movido: boolean; cancelado?: boolean };
   let arrastre: Arrastre | null = null;
   const plano = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   const punto = new THREE.Vector3();
@@ -337,6 +347,7 @@ async function iniciar(): Promise<void> {
   }
 
   const lienzo = renderer.domElement;
+  lienzo.addEventListener('contextmenu', (e) => e.preventDefault()); // pulsacion larga en Android
   lienzo.addEventListener('pointerdown', (e) => {
     if (transicion || CAPITULOS[cap].id !== 'ensayo' || e.button !== 0) return;
     const a = cargaBajo(e);
@@ -345,11 +356,38 @@ async function iniciar(): Promise<void> {
     M.controles.enabled = false;
     lienzo.setPointerCapture(e.pointerId);
     document.body.classList.add('arrastrando');
+    // mantener pulsado un libro (sin moverlo) abre su masa: es el "doble clic" del celular
+    if (a.tipo === 'libro' && e.pointerType !== 'mouse') {
+      clearTimeout(pulsacion);
+      pulsacion = window.setTimeout(() => {
+        if (arrastre !== a || a.movido) return;
+        a.cancelado = true;
+        editarMasa(a.libro, a.x0, a.y0, true);
+      }, 550);
+    }
   });
+  let pulsacion = 0;
+  function editarMasa(l: Libro, x: number, y: number, esperarSoltar = false): void {
+    ocultarTip();
+    pedirNumero(
+      x,
+      y,
+      'Masa del libro (kg)',
+      l.masa,
+      (v) => {
+        if (v > 0 && v < 20) {
+          l.masa = v;
+          void recalcular();
+        } else aviso('La masa debe estar entre 0 y 20 kg.');
+      },
+      esperarSoltar,
+    );
+  }
 
   lienzo.addEventListener('pointermove', (e) => {
     if (arrastre) {
-      if (!arrastre.movido && Math.hypot(e.clientX - arrastre.x0, e.clientY - arrastre.y0) < 5) return;
+      if (arrastre.cancelado) return;
+      if (!arrastre.movido && Math.hypot(e.clientX - arrastre.x0, e.clientY - arrastre.y0) < (e.pointerType === 'touch' ? 9 : 5)) return;
       arrastre.movido = true;
       const g = sm.mm.geom;
       const alto = arrastre.tipo === 'libro' ? g.yTop + 0.06 : g.yh - 0.02;
@@ -374,8 +412,14 @@ async function iniciar(): Promise<void> {
       ocultarTip();
       return;
     }
-    if (transicion || e.buttons) return;
-    // tooltip
+    if (transicion || e.buttons || e.pointerType === 'touch') return;
+    const info = infoEn(e);
+    if (info) mostrarTip(e.clientX, e.clientY, `<b>${info.nombre}</b><span>${info.valor}</span><small>${info.formula}</small>`);
+    else ocultarTip();
+  });
+
+  /** Lo que hay bajo el puntero: pieza de la estructura, cable o carga. */
+  function infoEn(e: PointerEvent): { nombre: string; valor: string; formula: string } | null {
     const c = CAPITULOS[cap];
     let info: { nombre: string; valor: string; formula: string } | null = null;
     if (c.id === 'estructura') {
@@ -387,10 +431,18 @@ async function iniciar(): Promise<void> {
         lienzo.style.cursor = 'grab';
         if (carga.tipo === 'libro') {
           const l = carga.libro;
-          info = { nombre: `Libro de ${fmt(l.masa, 2)} kg`, valor: l.enAro ? 'sobre el aro, apoyado en un taco 2x2' : 'arrástralo al aro o haz clic', formula: 'doble clic para cambiar su masa' };
+          info = {
+            nombre: `Libro de ${fmt(l.masa, 2)} kg`,
+            valor: l.enAro ? 'sobre el aro, apoyado en un taco 2x2' : tactil ? 'arrástralo al aro o tócalo' : 'arrástralo al aro o haz clic',
+            formula: tactil ? 'mantén pulsado para cambiar su masa' : 'doble clic para cambiar su masa',
+          };
         } else {
           const d = sm.discos[carga.i];
-          info = { nombre: 'Pesa ranurada de 100 g', valor: d.enGancho ? 'colgada del disco (clic para quitar)' : 'clic o arrástrala al gancho', formula: 'gancho de 50 g incluido en la carga' };
+          info = {
+            nombre: 'Pesa ranurada de 100 g',
+            valor: d.enGancho ? `colgada del disco (${tactil ? 'toca' : 'clic'} para quitar)` : `${tactil ? 'tócala' : 'clic'} o arrástrala al gancho`,
+            formula: 'gancho de 50 g incluido en la carga',
+          };
         }
       } else {
         lienzo.style.cursor = '';
@@ -398,8 +450,24 @@ async function iniciar(): Promise<void> {
         info = sm.elegir(M.camara, e.clientX, e.clientY, innerWidth, innerHeight, ray);
       }
     }
-    if (info) mostrarTip(e.clientX, e.clientY, `<b>${info.nombre}</b><span>${info.valor}</span><small>${info.formula}</small>`);
-    else ocultarTip();
+    return info;
+  }
+
+  // en pantallas tactiles no hay "pasar el cursor": un toque corto muestra la ficha unos segundos
+  let toque: { x: number; y: number; t: number } | null = null;
+  let tipTactil = 0;
+  lienzo.addEventListener('pointerdown', (e) => {
+    toque = e.pointerType === 'touch' ? { x: e.clientX, y: e.clientY, t: performance.now() } : null;
+  });
+  lienzo.addEventListener('pointerup', (e) => {
+    const t = toque;
+    toque = null;
+    if (!t || transicion || Math.hypot(e.clientX - t.x, e.clientY - t.y) > 8 || performance.now() - t.t > 450) return;
+    const info = infoEn(e);
+    clearTimeout(tipTactil);
+    if (!info) return ocultarTip();
+    mostrarTip(e.clientX, e.clientY, `<b>${info.nombre}</b><span>${info.valor}</span><small>${info.formula}</small>`);
+    tipTactil = window.setTimeout(ocultarTip, 3200);
   });
 
   lienzo.addEventListener('pointerup', () => {
@@ -410,6 +478,8 @@ async function iniciar(): Promise<void> {
     guia.aro.visible = false;
     guia.nabe.visible = false;
     M.controles.enabled = true;
+    clearTimeout(pulsacion);
+    if (a.cancelado) return;
     const g = sm.mm.geom;
     if (a.tipo === 'libro') {
       const l = a.libro;
@@ -450,13 +520,7 @@ async function iniciar(): Promise<void> {
     if (CAPITULOS[cap].id !== 'ensayo') return;
     const a = cargaBajo(e as PointerEvent);
     if (!a || a.tipo !== 'libro') return;
-    const l = a.libro;
-    pedirNumero(e.clientX, e.clientY, 'Masa del libro (kg)', l.masa, (v) => {
-      if (v > 0 && v < 20) {
-        l.masa = v;
-        void recalcular();
-      }
-    });
+    editarMasa(a.libro, e.clientX, e.clientY);
   });
 
   // ------------------------------------------------------------------ tamano y calidad
@@ -468,8 +532,36 @@ async function iniciar(): Promise<void> {
     etiquetas.setSize(w, h);
     E.setTamano(w, h, pr);
     M.setTamano(w, h, pr);
+    despejarTarjeta();
   }
-  window.addEventListener('resize', redimensionar);
+  let reencuadre = 0;
+  window.addEventListener('resize', () => {
+    redimensionar();
+    // al girar el celular: otra disposicion de la mesa y otro encuadre
+    clearTimeout(reencuadre);
+    reencuadre = window.setTimeout(() => {
+      const v = innerWidth < innerHeight;
+      if (v !== vertical) {
+        vertical = v;
+        sm.disponerMesa(vertical);
+      }
+      if (transicion) return;
+      const c = CAPITULOS[cap];
+      const w = c.mundo === 'estadio' ? E : M;
+      void w.volar(encuadre(c.id), 0.9);
+    }, 250);
+  });
+
+  /** En el celular la tabla del ensayo ocupa la parte de abajo: la maqueta sube al espacio libre. */
+  function despejarTarjeta(): void {
+    const t = $('#tarjeta');
+    const r = t.getBoundingClientRect();
+    // solo cuando la tabla es una hoja inferior (celular vertical)
+    const abajo = CAPITULOS[cap].id === 'ensayo' && innerWidth <= 760 && r.top > innerHeight * 0.3;
+    const tapa = abajo ? Math.max(0, innerHeight - r.top) : 0;
+    M.desplazarVista(tapa * 0.5);
+  }
+  ensayo.alCambiarTamano = despejarTarjeta;
   let tiempos: number[] = [];
   let nivel = 0;
   function calidad(dt: number): void {
@@ -496,13 +588,13 @@ async function iniciar(): Promise<void> {
   actualizarUI();
   if (CAPITULOS[cap].mundo === 'maqueta') {
     mezcla = 1;
-    M.fijar(POSES[CAPITULOS[cap].id]);
+    M.fijar(encuadre(CAPITULOS[cap].id));
     M.controles.enabled = true;
-    E.fijar(POSES.estadio);
+    E.fijar(encuadre('estadio'));
   } else {
     E.fijar(ENTRADA);
     transicion = true;
-    void E.volar(POSES[CAPITULOS[cap].id], 4.5).then(() => {
+    void E.volar(encuadre(CAPITULOS[cap].id), 4.5).then(() => {
       transicion = false;
       E.controles.enabled = true;
       if (pendiente !== null) {
@@ -571,8 +663,8 @@ async function iniciar(): Promise<void> {
   const verMezcla = (m: number) => {
     transicion = true;
     mezcla = m;
-    E.fijar(CENITAL_E);
-    M.fijar(CENITAL_M);
+    E.fijar(cenital(CENITAL_E));
+    M.fijar(cenital(CENITAL_M));
   };
   (window as unknown as { __app: unknown }).__app = { irA, estadio, sm, E, M, verMezcla };
 }
@@ -609,8 +701,9 @@ function posicionMesa(x: number, z: number, Ro: number, l: Libro): THREE.Vector3
   const minR = Ro + 0.05 + Math.max(l.w, l.d) / 2;
   const ang = Math.atan2(z, x);
   if (r < minR) r = minR;
-  const px = THREE.MathUtils.clamp(r * Math.cos(ang), -0.8 + l.d / 2, 0.8 - l.d / 2);
-  const pz = THREE.MathUtils.clamp(r * Math.sin(ang), -0.5 + l.w / 2, 0.5 - l.w / 2);
+  const m = Math.max(l.w, l.d) / 2 + 0.01;
+  const px = THREE.MathUtils.clamp(r * Math.cos(ang), -0.8 + m, 0.8 - m);
+  const pz = THREE.MathUtils.clamp(r * Math.sin(ang), -MESA_FONDO / 2 + m, MESA_FONDO / 2 - m);
   return new THREE.Vector3(px, 0, pz);
 }
 
@@ -639,7 +732,7 @@ function aviso(texto: string): void {
   temporizadorAviso = window.setTimeout(() => el.classList.remove('visible'), 3600);
 }
 
-function pedirNumero(x: number, y: number, titulo: string, valor: number, ok: (v: number) => void): void {
+function pedirNumero(x: number, y: number, titulo: string, valor: number, ok: (v: number) => void, esperarSoltar = false): void {
   const caja = document.createElement('div');
   caja.className = 'pedir';
   caja.innerHTML = `<label>${titulo}</label><input inputmode="decimal" value="${fmt(valor, 2)}">`;
@@ -662,7 +755,24 @@ function pedirNumero(x: number, y: number, titulo: string, valor: number, ok: (v
     if (e.key === 'Enter') fin(true);
     if (e.key === 'Escape') fin(false);
   });
-  inp.addEventListener('blur', () => fin(true));
+  // tras una pulsacion larga, al soltar el dedo el navegador mueve el foco: hasta ese momento
+  // se ignoran el blur y los toques
+  let armado = !esperarSoltar;
+  if (esperarSoltar) document.addEventListener('pointerup', () => setTimeout(() => (armado = true), 120), { once: true, capture: true });
+  inp.addEventListener('blur', () => {
+    if (!armado) {
+      setTimeout(() => !hecho && inp.focus(), 0);
+      return;
+    }
+    fin(true);
+  });
+  // tocar fuera cierra (en iOS el teclado puede no abrirse solo y entonces no hay blur)
+  const fuera = (e: PointerEvent) => {
+    if (caja.contains(e.target as Node) || !armado) return;
+    document.removeEventListener('pointerdown', fuera, true);
+    fin(true);
+  };
+  document.addEventListener('pointerdown', fuera, true);
 }
 
 // ---------------------------------------------------------------------------- parametros
