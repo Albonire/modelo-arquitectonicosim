@@ -4,6 +4,7 @@
  */
 import type { Magnitud } from '../structure/analisis';
 import { fmt } from '../scene/estadio';
+import { descargar } from './descargar';
 
 interface Registro {
   nombre: string;
@@ -147,11 +148,19 @@ export class Ensayo {
       if (!this.almacen[this.carga]?.[m.clave]) filas.push([this.carga, m.nombre, m.unidad, textoTeoria(m), num(m.simulacion), '', '']);
     }
     const csv = '﻿' + filas.map((f) => f.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(';')).join('\r\n');
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
-    a.download = 'ensayo-maqueta-rothenbaum.csv';
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    const boton = this.el.querySelector('.csv') as HTMLButtonElement;
+    const mostrar = (t: string) => {
+      boton.textContent = t;
+      setTimeout(() => (boton.textContent = 'Exportar CSV'), 2400);
+    };
+    void descargar('ensayo-maqueta-rothenbaum.csv', csv, 'text/csv;charset=utf-8').then((r) => {
+      if (r !== 'no-disponible') return;
+      // si no se puede guardar el archivo, queda en el portapapeles para pegarlo en una hoja de calculo
+      navigator.clipboard
+        ?.writeText(csv.slice(1))
+        .then(() => mostrar('CSV copiado'))
+        .catch(() => mostrar('No se pudo exportar'));
+    });
   }
 }
 

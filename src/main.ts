@@ -17,6 +17,7 @@ import { tensionPorFrecuencia } from './theory/teoria';
 import { Calculadora } from './solver/cliente';
 import { Ensayo } from './ui/ensayo';
 import { generarPlantillas } from './plantillas/plantillas';
+import { descargar } from './ui/descargar';
 
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector(sel) as T;
 
@@ -202,12 +203,10 @@ async function iniciar(): Promise<void> {
   });
   $('#plantillas').addEventListener('click', () => {
     const { html } = generarPlantillas(params);
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([html], { type: 'text/html;charset=utf-8' }));
-    a.download = 'plantillas-maqueta-rothenbaum.html';
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 3000);
-    aviso('Abre el archivo descargado e imprímelo al 100 %.');
+    void descargar('plantillas-maqueta-rothenbaum.html', html, 'text/html;charset=utf-8').then((r) => {
+      if (r === 'guardado') aviso('Abre el archivo descargado e imprímelo al 100 %.');
+      else if (r === 'no-disponible') aviso('Aquí no se pueden descargar archivos: usa docs/plantillas del repositorio.');
+    });
   });
   $('#reiniciar').addEventListener('click', () => {
     params = clonarParams(MAQUETA_POR_DEFECTO);
