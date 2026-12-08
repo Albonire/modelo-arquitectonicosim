@@ -41,6 +41,16 @@ npm run plantillas
 
 `npm run teoria` imprime la comparación teoría y simulación de la maqueta; `npm run plantillas` regenera `docs/plantillas/`.
 
+### Calidad gráfica y fallos de la GPU
+
+La página elige sola uno de tres niveles de detalle (alta, media o baja) según la tarjeta gráfica y la pantalla. Si la GPU se reinicia (la pantalla queda en negro), si un cuadro sale entero en negro o si un shader no compila, la página se recarga sola un nivel más abajo. Tras tres intentos fallidos se rinde y muestra qué revisar en el navegador. El nivel se puede forzar en la dirección:
+
+- `?calidad=baja`: sin MSAA, sin bloom, sombras de 1024 px y resolución 1x. Para computadores viejos o proyectores.
+- `?calidad=media`: sin oclusión ambiental y con resolución hasta 1,5x.
+- `?calidad=alta`: todo activo.
+
+Por ejemplo `https://tu-sitio/?calidad=baja#ensayo` abre el ensayo con el detalle mínimo.
+
 ## Documentos
 
 - [Memoria de cálculo](docs/memoria-de-calculo.md): estructura real con fuentes, teoría, método de simulación, validación y comparación.

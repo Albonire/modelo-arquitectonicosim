@@ -61,6 +61,8 @@ export class Estadio {
   private resAbierto: Resultado | null = null;
   private tiempo = 0;
   private ultimoAbiertoDibujado = -1;
+  /** La geometria cambio y hay que recalcular la sombra del sol. */
+  sombraSucia = true;
 
   constructor(private me: ModeloEstadio) {
     this.matPintura = new THREE.MeshStandardMaterial({ color: 0xeef0f2, metalness: 0.35, roughness: 0.38 });
@@ -943,6 +945,7 @@ export class Estadio {
     if (Math.abs(this.abierto - this.ultimoAbiertoDibujado) > 1e-4) {
       this.dibujarMembranaInterior(suavizar(this.abierto));
       this.ultimoAbiertoDibujado = this.abierto;
+      this.sombraSucia = true;
       this.colorearFuerzas();
     }
     const prevX = this.rayosX;

@@ -18,6 +18,7 @@ import { Calculadora } from './solver/cliente';
 import { Ensayo } from './ui/ensayo';
 import { generarPlantillas } from './plantillas/plantillas';
 import { descargar } from './ui/descargar';
+import { admiteFlotante, marcarEstable, nivelInicial, PERFILES, recargarMasLiviano, type Nivel } from './render/calidad';
 
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector(sel) as T;
 
@@ -105,9 +106,18 @@ async function iniciar(): Promise<void> {
     await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
   };
 
+  if (!soportaWebGL2()) throw new FalloGrafico('sin-webgl');
   const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
+  const gl = renderer.getContext() as WebGL2RenderingContext;
+  // Algunas extensiones de privacidad falsean los limites de la GPU y three.js termina
+  // pidiendo una unidad de textura que no existe (aviso INVALID_ENUM en activeTexture).
+  // Fijar la unidad 0 desde el principio evita depender de ese valor.
+  renderer.state.activeTexture(gl.TEXTURE0);
   const tactil = matchMedia('(pointer: coarse)').matches;
-  let pr = Math.min(devicePixelRatio, tactil ? 1.5 : 2);
+  const nivel0 = nivelInicial(gl, tactil);
+  const perfil = PERFILES[nivel0];
+  const flotante = admiteFlotante(gl);
+  let pr = Math.min(devicePixelRatio, perfil.prMax);
   renderer.setPixelRatio(pr);
   renderer.setSize(innerWidth, innerHeight);
   renderer.toneMapping = THREE.AgXToneMapping;
@@ -115,6 +125,12 @@ async function iniciar(): Promise<void> {
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   $('#lienzo').appendChild(renderer.domElement);
+  vigilarContexto(renderer, nivel0);
+  // un shader que no compila en esta GPU: se intenta de nuevo con menos calidad
+  renderer.debug.onShaderError = (g, programa) => {
+    console.error('Un shader no compiló en esta GPU:', g.getProgramInfoLog(programa));
+    fallar(nivel0, 'shader');
+  };
 
   const etiquetas = new CSS2DRenderer();
   etiquetas.setSize(innerWidth, innerHeight);
@@ -128,27 +144,31 @@ async function iniciar(): Promise<void> {
   // estadio
   const escenaE = new THREE.Scene();
   const cielo = crearCielo(renderer, escenaE, 21, 325);
+  cielo.sol.shadow.mapSize.set(perfil.sombraEstadio, perfil.sombraEstadio);
+  // el estadio es casi estatico: su sombra se recalcula solo cuando algo se mueve
+  cielo.sol.shadow.autoUpdate = false;
+  cielo.sol.shadow.needsUpdate = true;
   await paso(0.2);
   const me = construirModeloEstadio();
   const estadio = new Estadio(me);
   escenaE.add(estadio.grupo);
   await paso(0.55);
-  const E = new Mundo(renderer, escenaE, { fov: 38, fovVertical: 50, near: 0.5, far: 6000, radioAO: 2.5, bloom: 0.05, minDist: 25, maxDist: 700 });
+  const post = { muestras: perfil.muestras, flotante, conBloom: perfil.bloom };
+  // el estadio ya tiene sombras; la AO a esa escala cuesta mucho y no se crea
+  const E = new Mundo(renderer, escenaE, { fov: 38, fovVertical: 50, near: 0.5, far: 6000, radioAO: 2.5, bloom: 0.05, minDist: 25, maxDist: 700, ...post, conAO: false });
   E.controles.maxPolarAngle = Math.PI * 0.47;
-  void cielo;
 
   // maqueta
   let params = cargarParams();
-  const sm = new EscenaMaqueta(renderer);
+  const sm = new EscenaMaqueta(renderer, perfil.sombraMaqueta);
   sm.construir(params);
   let vertical = innerWidth < innerHeight;
   sm.disponerMesa(vertical);
   await paso(0.75);
-  const M = new Mundo(renderer, sm.escena, { fov: 35, fovVertical: 46, near: 0.005, far: 30, radioAO: 0.012, bloom: 0.08, minDist: 0.12, maxDist: 2.4 });
+  // en el celular la AO es lo primero que se sacrifica
+  const M = new Mundo(renderer, sm.escena, { fov: 35, fovVertical: 46, near: 0.005, far: 30, radioAO: 0.012, bloom: 0.08, minDist: 0.12, maxDist: 2.4, ...post, conAO: perfil.ao && !tactil });
   M.controles.maxPolarAngle = Math.PI * 0.48;
   M.fijar(encuadre('maqueta'));
-  M.ao.enabled = !tactil; // en el celular la AO es lo primero que se sacrifica
-  E.ao.enabled = false; // el estadio ya tiene sombras; la AO a esa escala cuesta mucho
   await paso(0.85);
 
   const disolvencia = new Disolvencia();
@@ -571,13 +591,13 @@ async function iniciar(): Promise<void> {
     tiempos = [];
     if (med > 1 / 38 && nivel < 4) {
       nivel++;
-      if (nivel === 1 && M.ao.enabled) M.ao.enabled = false;
+      if (M.ao?.enabled) M.ao.enabled = false;
       else if (pr > 1) {
         pr = Math.max(1, pr - 0.35);
         redimensionar();
       } else {
-        E.bloom.enabled = false;
-        M.bloom.enabled = false;
+        if (E.bloom) E.bloom.enabled = false;
+        if (M.bloom) M.bloom.enabled = false;
       }
     }
   }
@@ -606,7 +626,52 @@ async function iniciar(): Promise<void> {
   }
   redimensionar();
 
+  // ------------------------------------------------------------------ vigilancia
+  // Un cuadro que lanza una excepcion no debe matar el bucle; si fallan varios seguidos,
+  // o si la imagen sale entera en negro, se recarga con menos calidad.
+  let erroresSeguidos = 0;
+  let revisiones = 0;
+  let negrosSeguidos = 0;
+  let tInicio = -1;
+  const muestra = new Uint8Array(4);
+  /** Lee unos pocos pixeles del cuadro recien dibujado: true si todos son negros. */
+  function cuadroNegro(): boolean {
+    renderer.setRenderTarget(null);
+    const w = gl.drawingBufferWidth;
+    const h = gl.drawingBufferHeight;
+    let suma = 0;
+    for (const [fx, fy] of [[0.5, 0.5], [0.25, 0.7], [0.75, 0.7], [0.3, 0.3], [0.7, 0.3], [0.5, 0.9]]) {
+      gl.readPixels(Math.floor(w * fx), Math.floor(h * fy), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, muestra);
+      suma += muestra[0] + muestra[1] + muestra[2];
+    }
+    return suma < 6;
+  }
+
   function cuadro(ts: number): void {
+    requestAnimationFrame(cuadro);
+    if (gl.isContextLost()) return;
+    try {
+      dibujarCuadro(ts);
+      erroresSeguidos = 0;
+    } catch (e) {
+      console.error(e);
+      if (++erroresSeguidos >= 3) fallar(nivel0, 'bucle');
+      return;
+    }
+    // revisa la imagen a los 2,5 s, a los 6 s y luego cada 20 s (leer pixeles frena la GPU)
+    if (tInicio < 0) tInicio = ts;
+    const t = (ts - tInicio) / 1000;
+    const toca = revisiones === 0 ? t > 2.5 : revisiones === 1 ? t > 6 : t > 6 + 20 * (revisiones - 1);
+    if (toca && !transicion) {
+      revisiones++;
+      negrosSeguidos = cuadroNegro() ? negrosSeguidos + 1 : 0;
+      if (negrosSeguidos >= 2) fallar(nivel0, 'negro');
+      // 30 s sin problemas: los fallos anteriores ya no cuentan para rendirse
+      if (revisiones === 3 && negrosSeguidos === 0) marcarEstable();
+    }
+  }
+
+  function dibujarCuadro(ts: number): void {
     reloj.update(ts);
     const dt = Math.min(reloj.getDelta(), 0.1);
     for (let k = animaciones.length - 1; k >= 0; k--) {
@@ -624,6 +689,10 @@ async function iniciar(): Promise<void> {
     if (verE) {
       E.update(dt);
       estadio.update(dt, E.camara, alto);
+      if (estadio.sombraSucia) {
+        cielo.sol.shadow.needsUpdate = true;
+        estadio.sombraSucia = false;
+      }
     }
     if (verM) {
       M.update(dt);
@@ -654,7 +723,6 @@ async function iniciar(): Promise<void> {
     etiquetas.domElement.style.opacity = String(Math.max(0, mezcla * 2 - 1));
     if (verM) etiquetas.render(sm.escena, M.camara);
     if (!transicion && !navigator.webdriver) calidad(dt);
-    requestAnimationFrame(cuadro);
   }
   requestAnimationFrame(cuadro);
   // el primer cuadro compila los shaders; luego se quita la pantalla de carga
@@ -666,7 +734,7 @@ async function iniciar(): Promise<void> {
     E.fijar(cenital(CENITAL_E));
     M.fijar(cenital(CENITAL_M));
   };
-  (window as unknown as { __app: unknown }).__app = { irA, estadio, sm, E, M, verMezcla };
+  (window as unknown as { __app: unknown }).__app = { irA, estadio, sm, E, M, verMezcla, nivel: PERFILES[nivel0].nombre };
 }
 
 // ---------------------------------------------------------------------------- ayudas
@@ -868,8 +936,94 @@ function aplicarEdicion(p: ParamsMaqueta, clave: string, v: number | string): st
   return null;
 }
 
+// ---------------------------------------------------------------------------- fallos graficos
+type Motivo = 'sin-webgl' | 'contexto' | 'shader' | 'bucle' | 'negro' | 'arranque';
+
+class FalloGrafico extends Error {
+  constructor(readonly motivo: Motivo) {
+    super(motivo);
+  }
+}
+
+function soportaWebGL2(): boolean {
+  try {
+    const c = document.createElement('canvas');
+    const gl = c.getContext('webgl2');
+    gl?.getExtension('WEBGL_lose_context')?.loseContext();
+    return !!gl;
+  } catch {
+    return false;
+  }
+}
+
+let fallando = false;
+/** Intenta recargar con menos calidad; si ya no quedan intentos, explica que hacer. */
+function fallar(nivel: Nivel, motivo: Motivo): void {
+  if (fallando) return;
+  fallando = true;
+  console.warn(`Problema grafico (${motivo}); nivel de calidad actual: ${PERFILES[nivel].nombre}.`);
+  if (motivo === 'sin-webgl') {
+    mostrarAyuda(motivo);
+    return;
+  }
+  mostrarCarga(
+    motivo === 'contexto'
+      ? 'La tarjeta gráfica se reinició. Volviendo a cargar con menos detalle…'
+      : 'La escena no se dibujó bien. Volviendo a cargar con menos detalle…',
+  );
+  // con la pestana oculta el navegador puede soltar la GPU sin que sea culpa de la escena:
+  // entonces se recarga con la misma calidad
+  const bajar = !(motivo === 'contexto' && document.hidden);
+  // pequena pausa para que se lea el mensaje y la GPU termine de reiniciarse
+  setTimeout(() => {
+    if (!recargarMasLiviano(nivel, bajar)) mostrarAyuda(motivo);
+  }, 900);
+}
+
+/** Si la GPU se reinicia (sobrecarga, suspension, cambio de GPU) se recarga en un nivel menor. */
+function vigilarContexto(renderer: THREE.WebGLRenderer, nivel: Nivel): void {
+  const c = renderer.domElement;
+  c.addEventListener('webglcontextlost', (e) => {
+    e.preventDefault(); // permite que el navegador devuelva el contexto
+    fallar(nivel, 'contexto');
+  });
+}
+
+function mostrarCarga(texto: string): void {
+  const carga = document.querySelector('#carga');
+  carga?.classList.remove('fuera');
+  const p = document.querySelector('#carga p');
+  if (p) p.textContent = texto;
+}
+
+function mostrarAyuda(motivo: Motivo): void {
+  const carga = document.querySelector('#carga');
+  if (!carga) return;
+  carga.classList.remove('fuera');
+  carga.classList.add('ayuda');
+  const titulo = motivo === 'sin-webgl' ? 'Este navegador no tiene WebGL 2 activo' : 'La tarjeta gráfica no pudo dibujar la escena';
+  carga.innerHTML = `<div>
+    <h2>${titulo}</h2>
+    <ol>
+      <li>En Chrome o Edge: Configuración, Sistema, activa <b>Usar aceleración de gráficos cuando esté disponible</b> y reinicia el navegador.</li>
+      <li>Prueba en una ventana de incógnito: algunas extensiones de privacidad bloquean o alteran WebGL.</li>
+      <li>Actualiza el navegador y el controlador de la tarjeta gráfica.</li>
+      <li>Abre la página con <b>?calidad=baja</b> al final de la dirección.</li>
+    </ol>
+    <button type="button">Reintentar</button>
+  </div>`;
+  carga.querySelector('button')?.addEventListener('click', () => {
+    try {
+      sessionStorage.removeItem('rothenbaum.fallos');
+    } catch {
+      /* almacenamiento no disponible */
+    }
+    location.reload();
+  });
+}
+
 iniciar().catch((e) => {
   console.error(e);
-  const c = document.querySelector('#carga p');
-  if (c) c.textContent = 'No se pudo iniciar WebGL en este navegador.';
+  if (e instanceof FalloGrafico) mostrarAyuda(e.motivo);
+  else fallar(2, 'arranque');
 });
