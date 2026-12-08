@@ -27,6 +27,14 @@ export interface OpcionesMundo {
   bloom: number;
   minDist: number;
   maxDist: number;
+  /** Muestras de MSAA (0 = sin MSAA). */
+  muestras: number;
+  /** La GPU puede dibujar en coma flotante; si no, todo va en 8 bits y sin AO ni bloom. */
+  flotante: boolean;
+  /** Crear la pasada de oclusion ambiental. */
+  conAO: boolean;
+  /** Crear la pasada de bloom. */
+  conBloom: boolean;
 }
 
 interface Vuelo {
@@ -41,8 +49,8 @@ export class Mundo {
   readonly camara: THREE.PerspectiveCamera;
   readonly controles: OrbitControls;
   readonly composer: EffectComposer;
-  readonly ao: GTAOPass;
-  readonly bloom: UnrealBloomPass;
+  readonly ao: GTAOPass | null = null;
+  readonly bloom: UnrealBloomPass | null = null;
   private vuelo: Vuelo | null = null;
   /** Desplazamiento vertical de la imagen en px (para dejar libre la parte de abajo). */
   private despY = 0;
@@ -64,17 +72,23 @@ export class Mundo {
     this.controles.maxPolarAngle = Math.PI * 0.495;
     this.controles.enabled = false;
 
-    const rt = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: 4 });
+    // las pasadas de AO y bloom usan coma flotante por dentro: sin ella no se crean
+    const tipo = op.flotante ? THREE.HalfFloatType : THREE.UnsignedByteType;
+    const rt = new THREE.WebGLRenderTarget(w, h, { type: tipo, samples: op.muestras });
     this.composer = new EffectComposer(renderer, rt);
     this.composer.setPixelRatio(renderer.getPixelRatio());
     this.composer.setSize(w, h);
     this.composer.addPass(new RenderPass(escena, this.camara));
-    this.ao = new GTAOPass(escena, this.camara, w, h);
-    this.ao.updateGtaoMaterial({ radius: op.radioAO, distanceExponent: 1.4, thickness: 1, scale: 1.1, samples: 16 });
-    this.ao.blendIntensity = 0.9;
-    this.composer.addPass(this.ao);
-    this.bloom = new UnrealBloomPass(new THREE.Vector2(w, h), op.bloom, 0.55, 0.88);
-    this.composer.addPass(this.bloom);
+    if (op.conAO && op.flotante) {
+      this.ao = new GTAOPass(escena, this.camara, w, h);
+      this.ao.updateGtaoMaterial({ radius: op.radioAO, distanceExponent: 1.4, thickness: 1, scale: 1.1, samples: 16 });
+      this.ao.blendIntensity = 0.9;
+      this.composer.addPass(this.ao);
+    }
+    if (op.conBloom && op.flotante) {
+      this.bloom = new UnrealBloomPass(new THREE.Vector2(w, h), op.bloom, 0.55, 0.88);
+      this.composer.addPass(this.bloom);
+    }
     this.composer.addPass(new OutputPass());
   }
 

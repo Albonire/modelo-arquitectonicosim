@@ -102,7 +102,7 @@ export class EscenaMaqueta {
   private deltaReal = 0;
   private deltaMostrado = 0;
 
-  constructor(renderer: THREE.WebGLRenderer) {
+  constructor(renderer: THREE.WebGLRenderer, sombra = 2048) {
     const e = this.escena;
     e.background = fondoEstudio();
     const pm = new THREE.PMREMGenerator(renderer);
@@ -113,7 +113,7 @@ export class EscenaMaqueta {
     const key = new THREE.DirectionalLight(0xfff0dc, 2.7);
     key.position.set(-0.9, 1.6, 1.1);
     key.castShadow = true;
-    key.shadow.mapSize.set(2048, 2048);
+    key.shadow.mapSize.set(sombra, sombra);
     const sc = key.shadow.camera;
     sc.left = -0.75;
     sc.right = 0.75;

@@ -535,6 +535,38 @@ body.arrastrando * {
   font-size: 13.5px;
 }
 
+#carga.ayuda div {
+  width: min(460px, 88vw);
+  text-align: left;
+}
+#carga.ayuda h2 {
+  font-size: 21px;
+  margin-bottom: 14px;
+}
+#carga.ayuda ol {
+  margin: 0 0 18px;
+  padding-left: 20px;
+  color: var(--suave);
+  font-size: 14px;
+  line-height: 1.5;
+}
+#carga.ayuda li + li {
+  margin-top: 6px;
+}
+#carga.ayuda b {
+  color: #fff;
+  font-weight: 600;
+}
+#carga.ayuda button {
+  font: inherit;
+  font-size: 14px;
+  padding: 9px 18px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+  cursor: pointer;
+}
 #carga .progreso {
   height: 3px;
   border-radius: 2px;
