@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Am Rothenbaum: estadio, maqueta y ensayo</title>
+    <meta name="description" content="Simulación 3D de la cubierta de rueda de radios del estadio Am Rothenbaum (Hamburgo) y de su maqueta a escala, con teoría, simulación y mediciones." />
+  </head>
+  <body data-capitulo="estadio">
+    <div id="lienzo"></div>
+
+    <header id="titulo">
+      <h1></h1>
+      <p></p>
+    </header>
+
+    <div id="fuentes">Datos: Schweger Architects, Werner Sobek, AR Ingenieure, TensiNet. Número de ejes y secciones estimados.</div>
+
+    <button id="techo" aria-label="Abrir o cerrar el techo">
+      <svg viewBox="0 0 40 40" aria-hidden="true">
+        <circle cx="20" cy="20" r="15" class="anillo" />
+        <circle cx="20" cy="20" r="9" class="membrana" />
+        <circle cx="20" cy="20" r="2.6" class="nabe" />
+      </svg>
+      <span>Abrir techo</span>
+    </button>
+
+    <div id="leyenda">
+      <span class="izq"></span>
+      <i></i>
+      <span class="der"></span>
+    </div>
+
+    <section id="tarjeta" aria-label="Teoría, simulación y medición"></section>
+
+    <button id="reiniciar" title="Vuelve a las medidas de partida">Medidas de partida</button>
+
+    <nav id="capitulos" aria-label="Capítulos"></nav>
+
+    <div id="tip" role="tooltip"></div>
+    <div id="aviso" role="status"></div>
+
+    <div id="carga">
+      <div>
+        <h2>Am Rothenbaum</h2>
+        <p>Construyendo el estadio y su maqueta</p>
+        <div class="progreso"><i></i></div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
