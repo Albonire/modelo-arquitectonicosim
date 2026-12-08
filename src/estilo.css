@@ -397,10 +397,23 @@ body[data-capitulo='ensayo'] #tarjeta {
   border-color: var(--borde);
 }
 
-#reiniciar {
+#acciones-maqueta {
   position: fixed;
   right: clamp(18px, 3.2vw, 44px);
   bottom: 24px;
+  display: flex;
+  gap: 8px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.4s;
+}
+
+body[data-capitulo='maqueta'] #acciones-maqueta {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+#acciones-maqueta button {
   padding: 8px 14px;
   border-radius: 999px;
   border: 1px solid var(--borde);
@@ -409,14 +422,15 @@ body[data-capitulo='ensayo'] #tarjeta {
   -webkit-backdrop-filter: blur(14px);
   font-size: 12.5px;
   color: var(--suave);
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 0.4s;
 }
 
-body[data-capitulo='maqueta'] #reiniciar {
-  opacity: 1;
-  pointer-events: auto;
+#acciones-maqueta button:hover {
+  color: var(--texto);
+}
+
+#acciones-maqueta #plantillas {
+  color: var(--acento);
+  border-color: rgba(255, 201, 138, 0.4);
 }
 
 /* ------------------------------------------------------------ cotas 3D */
@@ -527,9 +541,9 @@ body:not([data-capitulo='ensayo']) .lectura-reloj {
   transform: translate(-50%, -12px);
   padding: 9px 16px;
   border-radius: 999px;
-  background: rgba(60, 30, 24, 0.9);
-  border: 1px solid rgba(255, 138, 122, 0.35);
-  color: #ffd6cf;
+  background: rgba(20, 21, 25, 0.92);
+  border: 1px solid rgba(255, 201, 138, 0.4);
+  color: var(--texto);
   font-size: 13px;
   opacity: 0;
   pointer-events: none;

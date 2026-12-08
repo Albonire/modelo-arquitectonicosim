@@ -16,6 +16,7 @@ import { muNailon } from './structure/geometria';
 import { tensionPorFrecuencia } from './theory/teoria';
 import { Calculadora } from './solver/cliente';
 import { Ensayo } from './ui/ensayo';
+import { generarPlantillas } from './plantillas/plantillas';
 
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector(sel) as T;
 
@@ -198,6 +199,15 @@ async function iniciar(): Promise<void> {
     estadio.objetivoAbierto = estadio.objetivoAbierto > 0.5 ? 0 : 1;
     btnTecho.classList.toggle('abierto', estadio.objetivoAbierto > 0.5);
     btnTecho.querySelector('span')!.textContent = estadio.objetivoAbierto > 0.5 ? 'Cerrar techo' : 'Abrir techo';
+  });
+  $('#plantillas').addEventListener('click', () => {
+    const { html } = generarPlantillas(params);
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([html], { type: 'text/html;charset=utf-8' }));
+    a.download = 'plantillas-maqueta-rothenbaum.html';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+    aviso('Abre el archivo descargado e imprímelo al 100 %.');
   });
   $('#reiniciar').addEventListener('click', () => {
     params = clonarParams(MAQUETA_POR_DEFECTO);
